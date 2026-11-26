@@ -83,15 +83,21 @@ export function serializeCart(cart: Cart): string {
  * Deserializes a cart from storage. Returns null when the payload is missing
  * or does not look like a cart, so a corrupt/foreign value degrades to an
  * empty cart instead of crashing the storefront.
+ *
+ * Accepts either the raw JSON string (as written by `serializeCart`, and as
+ * returned by simple Redis clients) or an already-parsed value, because the
+ * Upstash client JSON-deserializes values on read.
  */
-export function deserializeCart(raw: string | null): Cart | null {
+export function deserializeCart(raw: unknown): Cart | null {
   if (!raw) return null
 
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return null
+  let parsed: unknown = raw
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return null
+    }
   }
 
   if (typeof parsed !== "object" || parsed === null) return null
@@ -162,8 +168,11 @@ export class RedisCartStore implements CartStore {
 
   async getCart(shopperId: string): Promise<Cart | null> {
     try {
-      const raw = await this.redis.get<string>(cartKey(shopperId))
-      return deserializeCart(typeof raw === "string" ? raw : null)
+      // The Upstash client JSON-deserializes stored values, so this is
+      // normally an already-parsed cart object; `deserializeCart` accepts
+      // either form. Only a missing key yields null.
+      const raw = await this.redis.get<unknown>(cartKey(shopperId))
+      return deserializeCart(raw)
     } catch (err) {
       throw new CartStoreError("Cart storage is temporarily unavailable.", {
         cause: err,

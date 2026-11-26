@@ -112,6 +112,12 @@ test("deserializeCart preserves archived flag and updatedAt", () => {
   assert.notEqual(restored!.updatedAt, "")
 })
 
+test("deserializeCart accepts an already-parsed payload (Upstash auto-deserializes)", () => {
+  const cart = buildCart()
+  const parsed = JSON.parse(serializeCart(cart))
+  assert.deepEqual(deserializeCart(parsed), cart)
+})
+
 test("deserializeCart returns null for missing payload", () => {
   assert.equal(deserializeCart(null), null)
   assert.equal(deserializeCart(""), null)
@@ -151,6 +157,20 @@ test("write/read round trip restores the cart", async () => {
   await store.saveCart("user:1", cart)
   const restored = await store.getCart("user:1")
 
+  assert.deepEqual(restored, cart)
+})
+
+test("getCart reads values the Redis client returns already parsed", async () => {
+  // @upstash/redis JSON-deserializes on read, so `get` yields an object
+  // rather than the stored JSON string.
+  const cart = buildCart()
+  const parsedClient: RedisLike = {
+    get: async <T = string>() => JSON.parse(serializeCart(cart)) as T,
+    set: async () => "OK",
+    del: async () => 0,
+  }
+
+  const restored = await new RedisCartStore(parsedClient).getCart("user:1")
   assert.deepEqual(restored, cart)
 })
 
