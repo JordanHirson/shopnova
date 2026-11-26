@@ -307,7 +307,7 @@ ShopNova is deployed on [Vercel](https://vercel.com) connected to the `JordanHir
 - **Host:** Vercel (Next.js framework preset)
 - **Build command:** `npm run build`
 - **Install command:** `npm install`
-- **Preview deployments:** Enabled automatically for every pull request (no extra configuration)
+- **Preview deployments:** Enabled automatically for every pull request through the connected GitHub integration. Preview builds run the same `npm run build`, so every variable a preview needs is scoped to **Production and Preview** (`DATABASE_URL`, Clerk keys + sign-in/sign-up URLs, `UPSTASH_REDIS_*`, `STRIPE_WEBHOOK_SECRET`). Verified: a preview deployment of `master` first failed with `DATABASE_URL is not set` because those variables were Production-only; after extending their targets the same commit built READY. Previews share the production database/Redis and are protected by Vercel Authentication.
 
 ### Environment variables
 

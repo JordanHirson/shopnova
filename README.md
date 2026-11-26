@@ -348,7 +348,19 @@ Public URL: **https://shopnova-rust.vercel.app**
 
 ### 5. Preview deployments
 
-Vercel automatically creates a preview deployment for every pull request. No additional configuration is required.
+Vercel creates a preview deployment for every pull request automatically — the project's Git integration is connected to `JordanHirson/shopnova`, so no extra configuration is needed.
+
+Preview builds run the same `npm run build`, which loads `prisma.config.ts` and therefore needs `DATABASE_URL` at build time. A variable scoped to **Production only** makes every preview build fail with `DATABASE_URL is not set`, so the variables a preview needs are scoped to **Production and Preview**:
+
+| Variable | Why previews need it |
+|----------|----------------------|
+| `DATABASE_URL` | Prisma config, plus storefront/admin data at build and runtime |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Clerk middleware and sign-in |
+| `NEXT_PUBLIC_CLERK_SIGN_IN_URL`, `NEXT_PUBLIC_CLERK_SIGN_UP_URL` | Sign-in / sign-up routes |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Cart store (production refuses an in-memory fallback) |
+| `STRIPE_WEBHOOK_SECRET` | Webhook signature verification |
+
+Preview deployments share this MVP's single production database and Redis, and they are protected by Vercel Authentication, so a preview URL is only openable by the Vercel team — pull-request previews are not public storefronts.
 
 ### Public URL
 
