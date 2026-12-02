@@ -330,8 +330,8 @@ ShopNova uses the existing Clerk **development** instance (test keys `sk_test_..
 
 Once the public Vercel URL is known (`https://shopnova-rust.vercel.app`):
 
-- **Stripe (test mode):** `https://shopnova-rust.vercel.app/api/webhooks/stripe` — events: `checkout.session.completed`
-- **PayFast Sandbox:** `https://shopnova-rust.vercel.app/api/webhooks/payfast` — ITN/notification URL
+- **Stripe (test mode):** `https://shopnova-rust.vercel.app/api/webhooks/stripe` — events: `checkout.session.completed` (also handles `async_payment_succeeded`, `async_payment_failed`, `expired`). Requires the endpoint's `whsec_...` in `STRIPE_WEBHOOK_SECRET` **and** `STRIPE_SECRET_KEY` in Vercel (Production and Preview); without both, `/api/webhooks/stripe` returns `provider_not_configured` and Stripe is never registered as a provider.
+- **PayFast Sandbox:** `https://shopnova-rust.vercel.app/api/webhooks/payfast` — no dashboard registration is needed. The ITN URL is sent per payment as `notify_url`, built from the request origin in `features/payment/actions.ts`, so the live site always delivers to its own `/api/webhooks/payfast`. Only the merchant credentials (`PAYFAST_MERCHANT_ID`, `PAYFAST_MERCHANT_KEY`, `PAYFAST_PASSPHRASE`, `PAYFAST_TEST_MODE`) are configured in Vercel.
 
 ### Public URL
 

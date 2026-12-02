@@ -339,12 +339,25 @@ Public URL: **https://shopnova-rust.vercel.app**
 **Stripe (test mode):**
 - Stripe Dashboard → Developers → Webhooks → Add endpoint
 - URL: `https://shopnova-rust.vercel.app/api/webhooks/stripe`
-- Events: `checkout.session.completed`
-- Copy the `whsec_...` signing secret into Vercel as `STRIPE_WEBHOOK_SECRET`
+- Events: `checkout.session.completed` (`checkout.session.async_payment_succeeded`,
+  `checkout.session.async_payment_failed` and `checkout.session.expired` are handled too)
+- Copy the `whsec_...` signing secret into Vercel as `STRIPE_WEBHOOK_SECRET` for **Production and
+  Preview**, and set `STRIPE_SECRET_KEY` (test mode, `sk_test_...`) as well — the Stripe provider is
+  only registered when both are present.
 
 **PayFast Sandbox:**
-- PayFast Merchant Profile → ITN / notification URL
-- URL: `https://shopnova-rust.vercel.app/api/webhooks/payfast`
+- No dashboard registration is needed. ShopNova sends `notify_url` with every payment (built from the
+  request origin in `features/payment/actions.ts`), so a payment started on the live site delivers its
+  ITN to `https://shopnova-rust.vercel.app/api/webhooks/payfast`.
+- Only the merchant credentials belong in Vercel: `PAYFAST_MERCHANT_ID`, `PAYFAST_MERCHANT_KEY`,
+  `PAYFAST_PASSPHRASE` and `PAYFAST_TEST_MODE="true"`.
+
+**Verified status of the live deployment:** a POST to
+`https://shopnova-rust.vercel.app/api/webhooks/payfast` reaches signature verification
+(`Missing PayFast signature.`, HTTP 400), so the PayFast credentials are live. A POST to
+`https://shopnova-rust.vercel.app/api/webhooks/stripe` returns `provider_not_configured`
+(HTTP 400) because `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` are not set in Vercel — Stripe
+checkout and its webhook stay disabled until they are.
 
 ### 5. Preview deployments
 
