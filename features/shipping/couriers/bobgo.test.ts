@@ -124,6 +124,19 @@ test("bobGoConfigFromEnv treats BOBGO_TEST_MODE != true as production", () => {
   assert.equal(cfg?.baseUrl, BOBGO_PRODUCTION_URL)
 })
 
+test("bobGoConfigFromEnv trims whitespace/CRLF from pasted env values", () => {
+  const cfg = bobGoConfigFromEnv({
+    BOBGO_API_KEY: "  ec37fe44c67049dfbea3b4142094af05\r\n",
+    BOBGO_TEST_MODE: "true\r\n",
+  })
+  assert.equal(cfg?.apiKey, "ec37fe44c67049dfbea3b4142094af05")
+  assert.equal(cfg?.baseUrl, BOBGO_SANDBOX_URL)
+})
+
+test("bobGoConfigFromEnv treats a blank BOBGO_API_KEY as unconfigured", () => {
+  assert.equal(bobGoConfigFromEnv({ BOBGO_API_KEY: "  \r\n" }), null)
+})
+
 test("BobGoProvider.isConfigured is false without config", () => {
   assert.equal(new BobGoProvider(null).isConfigured(), false)
 })

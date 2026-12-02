@@ -123,13 +123,20 @@ export interface BobGoConfig {
  * key is absent (the provider is then not registered). `BOBGO_TEST_MODE=true`
  * selects the documented sandbox base URL; otherwise the production base URL
  * is used.
+ *
+ * ROBUSTNESS: values are trimmed before use. Environment values pasted into a
+ * hosting dashboard (e.g. Vercel) frequently carry a trailing newline/CRLF or
+ * surrounding spaces; an untrimmed key would produce an invalid Authorization
+ * header and an untrimmed "true\r\n" would not match `"true"`, silently
+ * selecting the production URL for a sandbox key (every quote then fails with
+ * HTTP 401). The comparison is also case-insensitive for the same reason.
  */
 export function bobGoConfigFromEnv(
   env: Record<string, string | undefined> = process.env
 ): BobGoConfig | null {
-  const apiKey = env.BOBGO_API_KEY
+  const apiKey = env.BOBGO_API_KEY?.trim()
   if (!apiKey) return null
-  const testMode = env.BOBGO_TEST_MODE === "true"
+  const testMode = (env.BOBGO_TEST_MODE ?? "").trim().toLowerCase() === "true"
   return {
     apiKey,
     baseUrl: testMode ? BOBGO_SANDBOX_URL : BOBGO_PRODUCTION_URL,
