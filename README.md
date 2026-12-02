@@ -363,6 +363,8 @@ checkout and its webhook stay disabled until they are.
 
 Vercel creates a preview deployment for every pull request automatically — the project's Git integration is connected to `JordanHirson/shopnova`, so no extra configuration is needed.
 
+Verified on the live project: pushing a branch to `JordanHirson/shopnova` produced its own preview deployment (`shopnova-git-<branch>-…vercel.app`) from that commit, which reached `READY` with the preview-scoped variables below and answered an unauthenticated request with Vercel Authentication's `302` to the sign-in page (API routes return `401`). Vercel only builds a commit it has not deployed before: a push whose SHA was already live in production produced no new build, so an existing branch needs a new commit before it gets its own preview.
+
 Preview builds run the same `npm run build`, which loads `prisma.config.ts` and therefore needs `DATABASE_URL` at build time. A variable scoped to **Production only** makes every preview build fail with `DATABASE_URL is not set`, so the variables a preview needs are scoped to **Production and Preview**:
 
 | Variable | Why previews need it |
@@ -373,7 +375,7 @@ Preview builds run the same `npm run build`, which loads `prisma.config.ts` and 
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Cart store (production refuses an in-memory fallback) |
 | `STRIPE_WEBHOOK_SECRET` | Webhook signature verification |
 
-Preview deployments share this MVP's single production database and Redis, and they are protected by Vercel Authentication, so a preview URL is only openable by the Vercel team — pull-request previews are not public storefronts.
+Preview deployments share this MVP's single production database and Redis, and they are protected by Vercel Authentication, so a preview URL is only openable by the Vercel team — pull-request previews are not public storefronts. Because of that protection, a gateway webhook cannot reach a preview URL (`401`), so webhook-driven payment flows are exercised against the production URL, not a preview.
 
 ### Public URL
 
