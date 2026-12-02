@@ -236,9 +236,51 @@ test("PayFast: signature is stable and matches the documented MD5 over sorted fi
     payment_status: "COMPLETE",
   }
   const expected = createHash("md5")
-    .update("passphrase=shopnova-test-pass&amount_gross=10.00&m_payment_id=x&payment_status=COMPLETE")
+    .update("amount_gross=10.00&m_payment_id=x&payment_status=COMPLETE&passphrase=shopnova-test-pass")
     .digest("hex")
   assert.equal(signPayFast(fields), expected)
+})
+
+test("PayFast: signature values are URL-encoded the way PayFast encodes them", async () => {
+  const { signPayFast } = await importPayFast()
+
+  // PayFast hashes `key=urlencode(value)` pairs. A URL with `://?&=` and a
+  // space must therefore hash its encoded form (space -> `+`), not the raw
+  // value; hashing raw values is what made PayFast reject every payment.
+  const fields = { return_url: "https://example.com/a b?x=1&y=2" }
+  const expected = createHash("md5")
+    .update(
+      "return_url=https%3A%2F%2Fexample.com%2Fa+b%3Fx%3D1%26y%3D2&passphrase=shopnova-test-pass"
+    )
+    .digest("hex")
+
+  assert.equal(signPayFast(fields), expected)
+})
+
+test("PayFast: empty field values are skipped in the signature", async () => {
+  const { signPayFast } = await importPayFast()
+
+  assert.equal(
+    signPayFast({ m_payment_id: "x", amount_gross: "10.00", custom_str1: "" }),
+    signPayFast({ m_payment_id: "x", amount_gross: "10.00" })
+  )
+})
+
+test("PayFast: the passphrase is optional for accounts that do not set one", async () => {
+  const { payFastConfigFromEnv, signPayFast } = await importPayFast()
+
+  const config = payFastConfigFromEnv({
+    PAYFAST_MERCHANT_ID: "10000100",
+    PAYFAST_MERCHANT_KEY: "46f0cd694581a",
+    PAYFAST_TEST_MODE: "true",
+  })
+  assert.equal(config?.passphrase, "")
+
+  const fields = { m_payment_id: "x", amount_gross: "10.00" }
+  const expected = createHash("md5")
+    .update("amount_gross=10.00&m_payment_id=x")
+    .digest("hex")
+  assert.equal(signPayFast(fields, ""), expected)
 })
 
 test("PayFast: environment values are trimmed so CRLF-laden values still select the sandbox", async () => {

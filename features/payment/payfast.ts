@@ -50,8 +50,11 @@ export function payFastConfigFromEnv(
 ): PayFastConfig | null {
   const merchantId = env.PAYFAST_MERCHANT_ID?.trim()
   const merchantKey = env.PAYFAST_MERCHANT_KEY?.trim()
-  const passphrase = env.PAYFAST_PASSPHRASE?.trim()
-  if (!merchantId || !merchantKey || !passphrase) return null
+  if (!merchantId || !merchantKey) return null
+
+  // The passphrase is optional in PayFast: an account without one is signed
+  // without it, so a missing value must not disable the provider.
+  const passphrase = env.PAYFAST_PASSPHRASE?.trim() ?? ""
 
   return {
     merchantId,
@@ -159,26 +162,52 @@ export class PayFastProvider implements PaymentProvider {
 }
 
 /**
- * PayFast signature: MD5 of `field=value` pairs of all POST fields except
- * `signature`, joined with `&`, with the passphrase prepended.
+ * PHP-compatible `urlencode` used by PayFast when it builds the signature
+ * string. PHP encodes everything except `A-Z a-z 0-9 - _ .`, renders spaces
+ * as `+`, and percent-encodes `!'()*~` (which JavaScript's
+ * `encodeURIComponent` leaves intact).
+ */
+function payFastEncode(value: string): string {
+  return encodeURIComponent(value)
+    .replace(/%20/g, "+")
+    .replace(
+      /[!'()*~]/g,
+      (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+    )
+}
+
+/**
+ * PayFast signature, per PayFast's documented algorithm:
  *
- *   md5(passphrase=...&param=value&...)  (sorted by key)
+ *   1. drop `signature` and any empty values
+ *   2. sort the remaining keys alphabetically
+ *   3. build `key=urlencode(value)` pairs joined with `&`
+ *   4. append `&passphrase=urlencode(passphrase)` when a passphrase is set
+ *   5. MD5 the resulting string (lowercase hex)
+ *
+ * Both steps matter: PayFast hashes the URL-ENCODED values (a raw `return_url`
+ * containing `://?&=`, or an `item_name` containing spaces, produces a
+ * different digest) and appends the passphrase at the END. Signing over raw
+ * values and prepending the passphrase makes PayFast answer "signature:
+ * Generated signature does not match submitted signature" for every payment.
+ * The passphrase is optional: an account without one is signed without it.
  */
 export function signPayFast(
   fields: Record<string, string>,
   passphrase?: string
 ): string {
-  const sorted = Object.keys(fields)
-    .filter((k) => k !== "signature")
+  const pairs = Object.keys(fields)
+    .filter((key) => key !== "signature" && fields[key] !== undefined)
+    .filter((key) => fields[key] !== "")
     .sort()
-    .map((k) => `${k}=${fields[k]}`)
+    .map((key) => `${key}=${payFastEncode(fields[key])}`)
 
   const secret = passphrase ?? payFastConfigFromEnv()?.passphrase
   if (secret) {
-    sorted.unshift(`passphrase=${secret}`)
+    pairs.push(`passphrase=${payFastEncode(secret)}`)
   }
 
-  return createHash("md5").update(sorted.join("&")).digest("hex")
+  return createHash("md5").update(pairs.join("&")).digest("hex")
 }
 
 /**
