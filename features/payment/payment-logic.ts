@@ -96,6 +96,35 @@ export function isTestPaymentAllowed(
   )
 }
 
+/** Live PayFast hosted-form endpoint. */
+export const PAYFAST_LIVE_FORM_URL = "https://www.payfast.co.za/eng/process"
+
+/** PayFast sandbox hosted-form endpoint. */
+export const PAYFAST_SANDBOX_FORM_URL =
+  "https://sandbox.payfast.co.za/eng/process"
+
+/** Hosted PayFast form endpoint for the selected mode (sandbox vs live). */
+export function payFastFormUrl(testMode: boolean): string {
+  return testMode ? PAYFAST_SANDBOX_FORM_URL : PAYFAST_LIVE_FORM_URL
+}
+
+/**
+ * Returns true when PayFast sandbox mode should redirect to the built-in
+ * local simulation page instead of the external PayFast sandbox.
+ *
+ * The simulation page (and its signed ITN action) is gated off in
+ * production, so a deployed build must use the real sandbox endpoint: if it
+ * used the simulation page there it would 404, and sending sandbox
+ * credentials to live PayFast fails with "This merchant account is
+ * currently not able to receive payments".
+ */
+export function useLocalPayFastSimulation(
+  nodeEnv: string | undefined,
+  testMode: boolean
+): boolean {
+  return testMode && nodeEnv !== "production"
+}
+
 /**
  * Returns true only when a storefront simulation page/action may be used
  * for the given intent outside production. Covers both the mock Test

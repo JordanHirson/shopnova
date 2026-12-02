@@ -241,6 +241,79 @@ test("PayFast: signature is stable and matches the documented MD5 over sorted fi
   assert.equal(signPayFast(fields), expected)
 })
 
+test("PayFast: environment values are trimmed so CRLF-laden values still select the sandbox", async () => {
+  const { payFastConfigFromEnv } = await importPayFast()
+
+  const config = payFastConfigFromEnv({
+    PAYFAST_MERCHANT_ID: " 10000100\r\n",
+    PAYFAST_MERCHANT_KEY: "46f0cd694581a \r\n",
+    PAYFAST_PASSPHRASE: "shopnova-test-pass\r\n",
+    PAYFAST_TEST_MODE: " TRUE\r\n",
+  })
+
+  assert.deepEqual(config, {
+    merchantId: "10000100",
+    merchantKey: "46f0cd694581a",
+    passphrase: "shopnova-test-pass",
+    testMode: true,
+  })
+})
+
+test("PayFast: a whitespace-only merchant id is treated as unconfigured", async () => {
+  const { payFastConfigFromEnv } = await importPayFast()
+
+  assert.equal(
+    payFastConfigFromEnv({
+      PAYFAST_MERCHANT_ID: "   ",
+      PAYFAST_MERCHANT_KEY: "46f0cd694581a",
+      PAYFAST_PASSPHRASE: "shopnova-test-pass",
+      PAYFAST_TEST_MODE: "true",
+    }),
+    null
+  )
+})
+
+test("PayFast: sandbox mode uses the PayFast sandbox endpoint and production mode the live endpoint", async () => {
+  const { payFastFormUrl, useLocalPayFastSimulation } = await import(
+    "./payment-logic.ts"
+  )
+
+  assert.equal(
+    payFastFormUrl(true),
+    "https://sandbox.payfast.co.za/eng/process"
+  )
+  assert.equal(
+    payFastFormUrl(false),
+    "https://www.payfast.co.za/eng/process"
+  )
+
+  // A deployed build (production) can never use the gated local simulation
+  // page, so sandbox mode there must reach the real PayFast sandbox.
+  assert.equal(useLocalPayFastSimulation("production", true), false)
+  assert.equal(useLocalPayFastSimulation("development", true), true)
+  assert.equal(useLocalPayFastSimulation(undefined, true), true)
+  assert.equal(useLocalPayFastSimulation("production", false), false)
+  assert.equal(useLocalPayFastSimulation("development", false), false)
+})
+
+test("PayFast: local development redirects sandbox intents to the built-in simulation page", async () => {
+  const { PayFastProvider } = await importPayFast()
+  const provider = new PayFastProvider()
+
+  const session = await provider.createSession({
+    orderNumber: "SN-20260818-000002",
+    amountCents: 11500,
+    currency: "zar",
+    customerEmail: "test@example.com",
+    successUrl: "http://localhost:3000/checkout/success",
+    cancelUrl: "http://localhost:3000/checkout?canceled=1",
+    notifyUrl: "http://localhost:3000/api/webhooks/payfast",
+    metadata: { intentId: "intent-pf-7", provider: "payfast" },
+  })
+
+  assert.equal(session.redirectUrl, "/checkout/test-pay?intentId=intent-pf-7")
+})
+
 // ── Test gateway ───────────────────────────────
 
 async function importTestProvider() {

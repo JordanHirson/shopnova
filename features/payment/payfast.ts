@@ -16,6 +16,7 @@ import "server-only"
 
 import { createHash, timingSafeEqual } from "crypto"
 
+import { payFastFormUrl, useLocalPayFastSimulation } from "./payment-logic"
 import type {
   PaymentNotification,
   PaymentOrder,
@@ -23,38 +24,60 @@ import type {
   PaymentSession,
 } from "./types"
 
-const PAYFAST_MERCHANT_ID = process.env.PAYFAST_MERCHANT_ID
-const PAYFAST_MERCHANT_KEY = process.env.PAYFAST_MERCHANT_KEY
-const PAYFAST_PASSPHRASE = process.env.PAYFAST_PASSPHRASE
-const PAYFAST_TEST_MODE = process.env.PAYFAST_TEST_MODE === "true"
+/** Server-side PayFast configuration resolved from the environment. */
+export interface PayFastConfig {
+  merchantId: string
+  merchantKey: string
+  passphrase: string
+  /** True when the documented sandbox endpoint should be used. */
+  testMode: boolean
+}
 
-// Sandbox vs production endpoints.
-const PAYFAST_FORM_URL = PAYFAST_TEST_MODE
-  ? "https://sandbox.payfast.co.za/eng/process"
-  : "https://www.payfast.co.za/eng/process"
+/**
+ * Resolves the PayFast configuration from the environment.
+ *
+ * ROBUSTNESS: every value is trimmed before use. Environment values pasted
+ * into a hosting dashboard (e.g. Vercel) frequently carry a trailing
+ * newline/CRLF or surrounding spaces. For PayFast that is not cosmetic: an
+ * untrimmed `"true\r\n"` does not match `"true"`, so a SANDBOX merchant
+ * account would be sent to the PRODUCTION endpoint, where PayFast rejects the
+ * transaction with "This merchant account is currently not able to receive
+ * payments". Trimming the merchant id/key matters too — PayFast validates
+ * that the id is exactly 8 digits.
+ */
+export function payFastConfigFromEnv(
+  env: Record<string, string | undefined> = process.env
+): PayFastConfig | null {
+  const merchantId = env.PAYFAST_MERCHANT_ID?.trim()
+  const merchantKey = env.PAYFAST_MERCHANT_KEY?.trim()
+  const passphrase = env.PAYFAST_PASSPHRASE?.trim()
+  if (!merchantId || !merchantKey || !passphrase) return null
+
+  return {
+    merchantId,
+    merchantKey,
+    passphrase,
+    testMode: (env.PAYFAST_TEST_MODE ?? "").trim().toLowerCase() === "true",
+  }
+}
 
 export class PayFastProvider implements PaymentProvider {
   readonly id = "payfast"
 
   isConfigured(): boolean {
-    return Boolean(
-      PAYFAST_MERCHANT_ID &&
-        PAYFAST_MERCHANT_KEY &&
-        PAYFAST_PASSPHRASE
-    )
+    return payFastConfigFromEnv() !== null
   }
 
   async createSession(input: PaymentOrder): Promise<PaymentSession> {
-    if (!this.isConfigured()) {
+    const config = payFastConfigFromEnv()
+    if (!config) {
       throw new Error("PayFast is not configured on the server.")
     }
 
-    // Build the hosted-form POST fields (no card data). The payload is
-    // always generated so the PayFast form contract is exercised even
-    // when the demo redirects to the local simulation page.
+    // Build the hosted-form POST fields (no card data).
     const fields: Record<string, string> = {
-      merchant_id: PAYFAST_MERCHANT_ID!,
-      merchant_key: PAYFAST_MERCHANT_KEY!,
+      merchant_id: config.merchantId,
+      merchant_key: config.merchantKey,
       return_url: input.successUrl,
       cancel_url: input.cancelUrl,
       notify_url: input.notifyUrl,
@@ -64,16 +87,21 @@ export class PayFastProvider implements PaymentProvider {
       email_address: input.customerEmail,
     }
 
-    const signature = signPayFast(fields)
-    fields.signature = signature
+    fields.signature = signPayFast(fields, config.passphrase)
 
-    // In sandbox/test mode, redirect to the local simulation page so the
-    // demo can reliably complete the PayFast ITN flow without depending on
-    // the external sandbox. In production, redirect to the real PayFast
-    // hosted form with the signed payload.
-    const redirectUrl = PAYFAST_TEST_MODE
+    // Local development keeps the built-in simulation page so the demo can
+    // complete the PayFast ITN flow without the external sandbox. A deployed
+    // build can never use that page (it is gated off in production), so
+    // sandbox mode there redirects to the real PayFast SANDBOX endpoint.
+    // Live credentials always go to the production endpoint.
+    const useLocalSimulation = useLocalPayFastSimulation(
+      process.env.NODE_ENV,
+      config.testMode
+    )
+
+    const redirectUrl = useLocalSimulation
       ? `/checkout/test-pay?intentId=${input.metadata.intentId}`
-      : `${PAYFAST_FORM_URL}?${new URLSearchParams(fields).toString()}`
+      : `${payFastFormUrl(config.testMode)}?${new URLSearchParams(fields).toString()}`
 
     return {
       provider: this.id,
@@ -87,7 +115,8 @@ export class PayFastProvider implements PaymentProvider {
     _headers: Record<string, string>,
     query: Record<string, string>
   ): Promise<PaymentNotification | null> {
-    if (!this.isConfigured()) {
+    const config = payFastConfigFromEnv()
+    if (!config) {
       throw new Error("PayFast is not configured on the server.")
     }
 
@@ -102,7 +131,7 @@ export class PayFastProvider implements PaymentProvider {
     if (!signature) {
       throw new Error("Missing PayFast signature.")
     }
-    const expected = signPayFast(fields)
+    const expected = signPayFast(fields, config.passphrase)
     if (!safeEqual(signature, expected)) {
       throw new Error("Invalid PayFast signature.")
     }
@@ -131,7 +160,7 @@ export class PayFastProvider implements PaymentProvider {
 
 /**
  * PayFast signature: MD5 of `field=value` pairs of all POST fields except
- * `signature`, joined with `&`, with the passphrase appended.
+ * `signature`, joined with `&`, with the passphrase prepended.
  *
  *   md5(passphrase=...&param=value&...)  (sorted by key)
  */
@@ -144,7 +173,7 @@ export function signPayFast(
     .sort()
     .map((k) => `${k}=${fields[k]}`)
 
-  const secret = passphrase ?? PAYFAST_PASSPHRASE
+  const secret = passphrase ?? payFastConfigFromEnv()?.passphrase
   if (secret) {
     sorted.unshift(`passphrase=${secret}`)
   }
