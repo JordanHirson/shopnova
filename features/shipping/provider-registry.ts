@@ -136,6 +136,39 @@ export function hasLiveCourierConfigured(): boolean {
   return getConfiguredShippingProviders().some((p) => p.id !== "mvp")
 }
 
+/** Live couriers only (empty when none are configured). */
+export function getLiveShippingProviders(): ShippingProvider[] {
+  return getConfiguredShippingProviders().filter((p) => p.id !== "mvp")
+}
+
+/**
+ * True when the destination country is South Africa (name, ISO code, or RSA).
+ * The configured live couriers (Bob Go and the pending SA couriers) ship
+ * within South Africa only.
+ */
+export function isSouthAfricanDestination(country: string): boolean {
+  const value = country.trim().toLowerCase()
+  return value === "south africa" || value === "za" || value === "rsa"
+}
+
+/**
+ * Selects the providers to query for a destination.
+ *
+ * - South Africa: the configured live couriers when any exist, otherwise the
+ *   deterministic MVP fallback.
+ * - Outside South Africa: the deterministic MVP fallback. The live couriers
+ *   are South African and cannot quote an international lane, so querying
+ *   them would always fail. This is the documented fallback, not a silent
+ *   replacement of a failed live quote.
+ */
+export function selectProvidersForDestination(
+  country: string,
+  liveProviders: ShippingProvider[]
+): ShippingProvider[] {
+  if (!isSouthAfricanDestination(country)) return [new MvpShippingProvider()]
+  return liveProviders.length > 0 ? liveProviders : [new MvpShippingProvider()]
+}
+
 // ── Quote fan-out ─────────────────────────────
 
 /**
@@ -211,7 +244,13 @@ export async function collectQuotesFromProviders(
 export async function getShippingQuotes(
   request: ShippingQuoteRequest
 ): Promise<ShippingQuote[]> {
-  return collectQuotesFromProviders(getConfiguredShippingProviders(), request)
+  return collectQuotesFromProviders(
+    selectProvidersForDestination(
+      request.destination.country,
+      getLiveShippingProviders()
+    ),
+    request
+  )
 }
 
 /**

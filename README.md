@@ -167,7 +167,7 @@ Shipping rates are obtained server-side through a provider-agnostic `ShippingPro
 - **Abstraction:** `ShippingProvider` interface (`id`, `isConfigured()`, `quote(request)`), `ShippingQuoteRequest`/`ShippingQuote` types, and `ShippingProviderError`. The application depends on the abstraction, not on Bob Go/Aramex/PUDO/The Courier Guy.
 - **Pure logic** (`features/shipping/shipping-logic.ts`): destination completeness, address normalization, parcel/request building, `normalizeQuote` (defensive validation of provider responses), `selectCheapestQuote`, and quote↔snapshot round-trip.
 - **Registry** (`features/shipping/provider-registry.ts`, server-only): fetches quotes from all configured providers in parallel (`Promise.allSettled`, per the guidebook), validates/normalizes each response, and returns the valid quotes. `getAuthoritativeShippingQuote` returns the cheapest valid quote.
-- **Provider strategy:** when one or more live couriers are configured, ONLY live couriers are queried — the deterministic MVP provider is NOT a silent fallback (a failed live quote is never replaced with an arbitrary price). When no live courier is configured, the deterministic `MvpShippingProvider` (free ≥ R50, flat R5 below) is used as the documented deliberate fallback.
+- **Provider strategy:** when one or more live couriers are configured, ONLY live couriers are queried for a South African destination — the deterministic MVP provider is NOT a silent fallback (a failed live quote is never replaced with an arbitrary price). Bob Go ships within South Africa only, so a destination outside South Africa uses the deterministic `MvpShippingProvider` instead of a live courier that cannot serve the lane; this is the documented fallback, not a replacement of a failed live quote. When no live courier is configured, the deterministic `MvpShippingProvider` (free ≥ R50, flat R5 below) is used as the documented deliberate fallback.
 - **Server-authoritative quotes:** the client is never authoritative for the shipping rate, provider, quote, or order total. `createCheckoutIntent` obtains the quote from the validated destination, snapshots it on the `CheckoutIntent`, and computes the authoritative total. `completePaidIntent` reuses the snapshotted shipping so the order reproduces exactly what was charged. `getCheckoutSummaryAction` uses the abstraction when a complete destination is supplied; the checkout view re-fetches the summary once the address is filled.
 - **Client manipulation prevention:** the checkout form has no shipping-amount field (Zod strips any client-supplied shipping keys); the order total is computed from the server subtotal + server quote rate + server VAT.
 - **Failure behavior:** if every configured provider fails or returns no valid quote, checkout surfaces a safe user-facing error and creates no order with an incorrect amount. Forged/malformed provider responses are discarded before influencing a financial calculation.
@@ -354,10 +354,14 @@ Public URL: **https://shopnova-rust.vercel.app**
 
 **Verified status of the live deployment:** a POST to
 `https://shopnova-rust.vercel.app/api/webhooks/payfast` reaches signature verification
-(`Missing PayFast signature.`, HTTP 400), so the PayFast credentials are live. A POST to
-`https://shopnova-rust.vercel.app/api/webhooks/stripe` returns `provider_not_configured`
-(HTTP 400) because `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` are not set in Vercel — Stripe
-checkout and its webhook stay disabled until they are.
+(`Missing PayFast signature.`, HTTP 400), so the PayFast credentials are live. The Stripe test-mode
+endpoint is registered at `https://shopnova-rust.vercel.app/api/webhooks/stripe` for
+`checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+`checkout.session.async_payment_failed` and `checkout.session.expired`, and both
+`STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are set in Vercel (Production and Preview). A POST
+signed with the deployed `STRIPE_WEBHOOK_SECRET` returns `200 {"ok":true,"result":"ignored"}` for an
+unhandled event type, while an unsigned POST returns `Invalid Stripe signature.` (HTTP 400), so the
+live endpoint verifies signatures and Stripe is registered as a provider.
 
 ### 5. Preview deployments
 
@@ -373,7 +377,7 @@ Preview builds run the same `npm run build`, which loads `prisma.config.ts` and 
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Clerk middleware and sign-in |
 | `NEXT_PUBLIC_CLERK_SIGN_IN_URL`, `NEXT_PUBLIC_CLERK_SIGN_UP_URL` | Sign-in / sign-up routes |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Cart store (production refuses an in-memory fallback) |
-| `STRIPE_WEBHOOK_SECRET` | Webhook signature verification |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Stripe provider registration and webhook signature verification |
 
 Preview deployments share this MVP's single production database and Redis, and they are protected by Vercel Authentication, so a preview URL is only openable by the Vercel team — pull-request previews are not public storefronts. Because of that protection, a gateway webhook cannot reach a preview URL (`401`), so webhook-driven payment flows are exercised against the production URL, not a preview.
 

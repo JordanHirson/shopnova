@@ -20,6 +20,8 @@ import {
 import {
   collectQuotesFromProviders,
   getShippingOrigin,
+  isSouthAfricanDestination,
+  selectProvidersForDestination,
   selectProvidersFromFactories,
   ShippingQuoteError,
 } from "./provider-registry.ts"
@@ -167,6 +169,36 @@ test("selectProvidersFromFactories skips unconfigured live couriers and falls ba
   const providers = selectProvidersFromFactories([
     () => new FakeShippingProvider({ id: "aramex", configured: false }),
   ])
+  assert.equal(providers.length, 1)
+  assert.equal(providers[0].id, "mvp")
+})
+
+test("isSouthAfricanDestination recognises the SA name and codes", () => {
+  assert.equal(isSouthAfricanDestination("South Africa"), true)
+  assert.equal(isSouthAfricanDestination(" south africa "), true)
+  assert.equal(isSouthAfricanDestination("ZA"), true)
+  assert.equal(isSouthAfricanDestination("RSA"), true)
+  assert.equal(isSouthAfricanDestination("United States"), false)
+})
+
+test("selectProvidersForDestination uses live couriers for South Africa", () => {
+  const providers = selectProvidersForDestination("South Africa", [
+    new FakeShippingProvider({ id: "bobgo" }),
+  ])
+  assert.equal(providers.length, 1)
+  assert.equal(providers[0].id, "bobgo")
+})
+
+test("selectProvidersForDestination uses the MVP fallback for international destinations", () => {
+  const providers = selectProvidersForDestination("United States", [
+    new FakeShippingProvider({ id: "bobgo" }),
+  ])
+  assert.equal(providers.length, 1)
+  assert.equal(providers[0].id, "mvp")
+})
+
+test("selectProvidersForDestination falls back to MVP for South Africa when no live courier is configured", () => {
+  const providers = selectProvidersForDestination("South Africa", [])
   assert.equal(providers.length, 1)
   assert.equal(providers[0].id, "mvp")
 })
