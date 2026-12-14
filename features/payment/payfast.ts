@@ -4,7 +4,7 @@
  * Uses the hosted PayFast payment form (iframe/redirect) so raw card data
  * never touches ShopNova servers. Server-to-server ITN (Instant
  * Transaction Notification) callbacks are signature-verified with MD5
- * over the sorted POST fields + passphrase.
+ * over the submitted fields in their submitted order + passphrase.
  *
  * SECURITY:
  * - The payment amount passed to PayFast comes ONLY from the authoritative
@@ -78,16 +78,19 @@ export class PayFastProvider implements PaymentProvider {
     }
 
     // Build the hosted-form POST fields (no card data).
+    // Field order is load-bearing: PayFast hashes the pairs in its documented
+    // attribute order (email_address comes before m_payment_id), so the object
+    // is built in that order and `signPayFast` must not re-sort it.
     const fields: Record<string, string> = {
       merchant_id: config.merchantId,
       merchant_key: config.merchantKey,
       return_url: input.successUrl,
       cancel_url: input.cancelUrl,
       notify_url: input.notifyUrl,
+      email_address: input.customerEmail,
       m_payment_id: input.metadata.intentId,
       amount: (input.amountCents / 100).toFixed(2),
       item_name: `ShopNova Order ${input.orderNumber}`,
-      email_address: input.customerEmail,
     }
 
     fields.signature = signPayFast(fields, config.passphrase)
@@ -177,19 +180,23 @@ function payFastEncode(value: string): string {
 }
 
 /**
- * PayFast signature, per PayFast's documented algorithm:
+ * PayFast signature, per PayFast's documented algorithm for the payment form
+ * ("custom integration") and the ITN callback:
  *
  *   1. drop `signature` and any empty values
- *   2. sort the remaining keys alphabetically
- *   3. build `key=urlencode(value)` pairs joined with `&`
- *   4. append `&passphrase=urlencode(passphrase)` when a passphrase is set
- *   5. MD5 the resulting string (lowercase hex)
+ *   2. build `key=urlencode(value)` pairs joined with `&`, KEEPING THE ORDER
+ *      the fields appear in (PayFast's documented attribute order)
+ *   3. append `&passphrase=urlencode(passphrase)` when a passphrase is set
+ *   4. MD5 the resulting string (lowercase hex)
  *
- * Both steps matter: PayFast hashes the URL-ENCODED values (a raw `return_url`
- * containing `://?&=`, or an `item_name` containing spaces, produces a
- * different digest) and appends the passphrase at the END. Signing over raw
- * values and prepending the passphrase makes PayFast answer "signature:
- * Generated signature does not match submitted signature" for every payment.
+ * Every step matters, and PayFast rejects the whole payment with "signature:
+ * Generated signature does not match submitted signature" when one is wrong:
+ * - the values are URL-ENCODED (PHP `urlencode`: spaces as `+`, uppercase
+ *   percent escapes), not raw;
+ * - the passphrase is appended at the END, not prepended;
+ * - the pairs are in the submission order, NOT alphabetical. Alphabetical
+ *   ordering belongs to PayFast's API (JSON) integration; sorting the form
+ *   fields makes the live sandbox reject every payment.
  * The passphrase is optional: an account without one is signed without it.
  */
 export function signPayFast(
@@ -197,9 +204,8 @@ export function signPayFast(
   passphrase?: string
 ): string {
   const pairs = Object.keys(fields)
-    .filter((key) => key !== "signature" && fields[key] !== undefined)
-    .filter((key) => fields[key] !== "")
-    .sort()
+    .filter((key) => key !== "signature")
+    .filter((key) => fields[key] !== undefined && fields[key] !== "")
     .map((key) => `${key}=${payFastEncode(fields[key])}`)
 
   const secret = passphrase ?? payFastConfigFromEnv()?.passphrase

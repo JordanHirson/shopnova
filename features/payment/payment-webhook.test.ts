@@ -228,15 +228,19 @@ test("PayFast: a non-COMPLETE payment is reported as not successful", async () =
   assert.equal(notification?.errorCode, "payfast:payment_failed")
 })
 
-test("PayFast: signature is stable and matches the documented MD5 over sorted fields + passphrase", async () => {
+test("PayFast: signature is stable and matches the documented MD5 over the submitted order + passphrase", async () => {
   const { signPayFast } = await importPayFast()
   const fields = {
     m_payment_id: "x",
     amount_gross: "10.00",
     payment_status: "COMPLETE",
   }
+  // PayFast hashes the pairs in the order they are submitted. Sorting them
+  // alphabetically is the API rule, not the payment-form rule, and the live
+  // sandbox rejects a sorted form with "Generated signature does not match
+  // submitted signature".
   const expected = createHash("md5")
-    .update("amount_gross=10.00&m_payment_id=x&payment_status=COMPLETE&passphrase=shopnova-test-pass")
+    .update("m_payment_id=x&amount_gross=10.00&payment_status=COMPLETE&passphrase=shopnova-test-pass")
     .digest("hex")
   assert.equal(signPayFast(fields), expected)
 })
@@ -278,7 +282,7 @@ test("PayFast: the passphrase is optional for accounts that do not set one", asy
 
   const fields = { m_payment_id: "x", amount_gross: "10.00" }
   const expected = createHash("md5")
-    .update("amount_gross=10.00&m_payment_id=x")
+    .update("m_payment_id=x&amount_gross=10.00")
     .digest("hex")
   assert.equal(signPayFast(fields, ""), expected)
 })
@@ -354,6 +358,60 @@ test("PayFast: local development redirects sandbox intents to the built-in simul
   })
 
   assert.equal(session.redirectUrl, "/checkout/test-pay?intentId=intent-pf-7")
+})
+
+test("PayFast: the sandbox form is signed in PayFast's documented field order", async () => {
+  const { PayFastProvider } = await importPayFast()
+  const provider = new PayFastProvider()
+
+  // A deployed build never uses the local simulation page, so production +
+  // sandbox mode returns the real sandbox URL with the signed form fields.
+  const previousNodeEnv = process.env.NODE_ENV
+  Object.assign(process.env, { NODE_ENV: "production" })
+  try {
+    const session = await provider.createSession({
+      orderNumber: "SN-20260818-000003",
+      amountCents: 11500,
+      currency: "zar",
+      customerEmail: "test@example.com",
+      successUrl: "https://shopnova.example/checkout/success",
+      cancelUrl: "https://shopnova.example/checkout?canceled=1",
+      notifyUrl: "https://shopnova.example/api/webhooks/payfast",
+      metadata: { intentId: "intent-pf-8", provider: "payfast" },
+    })
+
+    const url = new URL(session.redirectUrl)
+    assert.equal(url.origin + url.pathname, "https://sandbox.payfast.co.za/eng/process")
+    const keys = [...url.searchParams.keys()]
+    assert.deepEqual(keys, [
+      "merchant_id",
+      "merchant_key",
+      "return_url",
+      "cancel_url",
+      "notify_url",
+      "email_address",
+      "m_payment_id",
+      "amount",
+      "item_name",
+      "signature",
+    ])
+
+    // The submitted signature must be the MD5 of exactly those pairs, in that
+    // order, URL-encoded, with the passphrase appended.
+    const signed = keys
+      .filter((key) => key !== "signature")
+      .map(
+        (key) =>
+          `${key}=${encodeURIComponent(url.searchParams.get(key) ?? "").replace(/%20/g, "+")}`
+      )
+      .join("&")
+    const expected = createHash("md5")
+      .update(`${signed}&passphrase=shopnova-test-pass`)
+      .digest("hex")
+    assert.equal(url.searchParams.get("signature"), expected)
+  } finally {
+    Object.assign(process.env, { NODE_ENV: previousNodeEnv })
+  }
 })
 
 // ── Test gateway ───────────────────────────────
