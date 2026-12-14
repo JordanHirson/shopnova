@@ -209,6 +209,41 @@ test("PayFast: a missing signature is rejected", async () => {
   await assert.rejects(provider.handleWebhook(body, {}, {}), /Missing PayFast signature/)
 })
 
+test("PayFast: an ITN keeps its empty optional fields in the signed string", async () => {
+  const { PayFastProvider } = await importPayFast()
+  const provider = new PayFastProvider()
+
+  // PayFast posts (and hashes) the whole ITN payload, including empty optional
+  // fields. Dropping them changes the MD5 and rejects a real ITN.
+  const pairs: Array<[string, string]> = [
+    ["m_payment_id", "intent-pf-9"],
+    ["pf_payment_id", "pf_pay_9"],
+    ["payment_status", "COMPLETE"],
+    ["item_name", "ShopNova Order SN-20260818-000009"],
+    ["item_description", ""],
+    ["amount_gross", "115.00"],
+    ["custom_str1", ""],
+    ["custom_int1", ""],
+    ["email_address", "test@example.com"],
+    ["merchant_id", "10000100"],
+  ]
+  const signed =
+    pairs
+      .map(
+        ([key, value]) =>
+          `${key}=${encodeURIComponent(value).replace(/%20/g, "+")}`
+      )
+      .join("&") + "&passphrase=shopnova-test-pass"
+  const signature = createHash("md5").update(signed).digest("hex")
+  const body = new URLSearchParams([...pairs, ["signature", signature]]).toString()
+
+  const notification = await provider.handleWebhook(body, {}, {})
+
+  assert.equal(notification?.success, true)
+  assert.equal(notification?.intentId, "intent-pf-9")
+  assert.equal(notification?.amountMinor, 11500)
+})
+
 test("PayFast: a non-COMPLETE payment is reported as not successful", async () => {
   const { PayFastProvider, signPayFast } = await importPayFast()
   const provider = new PayFastProvider()

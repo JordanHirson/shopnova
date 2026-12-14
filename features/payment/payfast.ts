@@ -137,7 +137,7 @@ export class PayFastProvider implements PaymentProvider {
     if (!signature) {
       throw new Error("Missing PayFast signature.")
     }
-    const expected = signPayFast(fields, config.passphrase)
+    const expected = signPayFastNotification(params, config.passphrase)
     if (!safeEqual(signature, expected)) {
       throw new Error("Invalid PayFast signature.")
     }
@@ -199,6 +199,37 @@ function payFastEncode(value: string): string {
  *   fields makes the live sandbox reject every payment.
  * The passphrase is optional: an account without one is signed without it.
  */
+/**
+ * PayFast ITN signature check, matching PayFast's documented verification
+ * snippet: every posted field is hashed in the order it was posted, INCLUDING
+ * empty optional fields, with the passphrase appended.
+ *
+ * This is not the same as `signPayFast`: we build the payment-form fields
+ * ourselves, so an empty optional value is simply left out. A PayFast ITN
+ * posts the whole payload it chose to send (e.g. `custom_str1=`,
+ * `item_description=`, `name_first=`), and PayFast hashes that payload as
+ * sent. Dropping the empty fields there produces a different MD5, so every
+ * ITN is rejected with "Invalid PayFast signature" and the order is never
+ * created.
+ */
+export function signPayFastNotification(
+  params: URLSearchParams,
+  passphrase?: string
+): string {
+  const pairs: string[] = []
+  for (const [key, value] of params.entries()) {
+    if (key === "signature") continue
+    pairs.push(`${key}=${payFastEncode(value)}`)
+  }
+
+  const secret = passphrase ?? payFastConfigFromEnv()?.passphrase
+  if (secret) {
+    pairs.push(`passphrase=${payFastEncode(secret)}`)
+  }
+
+  return createHash("md5").update(pairs.join("&")).digest("hex")
+}
+
 export function signPayFast(
   fields: Record<string, string>,
   passphrase?: string
