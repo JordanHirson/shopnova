@@ -109,7 +109,7 @@ ShopNova uses a hosted PostgreSQL database for production data (Neon or Supabase
 
    The existing unit tests (`npm test`) are pure logic tests with fakes — they do **not** touch a live database, so they need no `DATABASE_URL`.
 
-## Continuous Integration
+## Continuous Integration (GitHub Actions)
 
 GitHub Actions runs the CI workflow ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) on every push and every pull request. The `master` branch is protected, so a pull request cannot merge unless the `CI` check passes.
 
