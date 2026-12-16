@@ -276,6 +276,14 @@ The main seed (`prisma/seed.ts`) creates the store, categories, products, and in
 - **Requires:** `npm run db:seed` must be run first (it needs the store, categories, and products).
 - **Run:** `npm run db:seed-orders`.
 
+## Continuous Integration
+
+- **Workflow:** `.github/workflows/ci.yml` runs on every push and pull request (job/check name: `CI`).
+- **Steps:** `npm ci` → `npx prisma generate` → `npx tsc --noEmit` → `npm run lint` → `npm test` → `npx next build`. Prisma generation must run before type-checking and tests because `@prisma/client` types and runtime exports are generated, not committed.
+- **CI environment:** placeholder `DATABASE_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, and `CLERK_SECRET_KEY` values satisfy the build-time configuration checks. Tests use fakes and need no live services. `BOBGO_API_KEY` is not set, so the deterministic MVP shipping fallback is exercised.
+- **Branch protection:** `master` requires the `CI` status check to pass before a pull request can merge.
+- **Test count:** unchanged at 399 tests.
+
 ## Commands
 
 | Command | Description |

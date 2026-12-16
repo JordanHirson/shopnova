@@ -1,5 +1,7 @@
 # ShopNova
 
+[![CI](https://github.com/JordanHirson/shopnova/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/JordanHirson/shopnova/actions/workflows/ci.yml)
+
 **E-commerce SaaS MVP.**
 
 ShopNova is a modern e-commerce platform built with Next.js (App Router), TypeScript, Tailwind CSS, Prisma, PostgreSQL, Clerk, and shadcn/ui.
@@ -106,6 +108,12 @@ ShopNova uses a hosted PostgreSQL database for production data (Neon or Supabase
    Or Bash: `DATABASE_URL="$TEST_DATABASE_URL" npx prisma migrate deploy && npx prisma generate && npm run db:seed`
 
    The existing unit tests (`npm test`) are pure logic tests with fakes — they do **not** touch a live database, so they need no `DATABASE_URL`.
+
+## Continuous Integration
+
+GitHub Actions runs the CI workflow ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) on every push and every pull request. The `master` branch is protected, so a pull request cannot merge unless the `CI` check passes.
+
+The workflow runs `npm ci`, generates the Prisma client, then runs `npx tsc --noEmit`, `npm run lint`, `npm test`, and `npx next build` with placeholder build-time environment variables. The deployable Vercel environment is not affected.
 
 ## Tests
 

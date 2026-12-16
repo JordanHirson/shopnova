@@ -100,6 +100,8 @@ export class PayFastProvider implements PaymentProvider {
     // build can never use that page (it is gated off in production), so
     // sandbox mode there redirects to the real PayFast SANDBOX endpoint.
     // Live credentials always go to the production endpoint.
+    // Pure helper (not a React Hook), called inside this provider method.
+    // eslint-disable-next-line react-hooks/rules-of-hooks
     const useLocalSimulation = useLocalPayFastSimulation(
       process.env.NODE_ENV,
       config.testMode
