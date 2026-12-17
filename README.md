@@ -292,9 +292,11 @@ ShopNova reports errors, traces, logs, and Session Replay to Sentry (`@sentry/ne
 - **Initialization:** `instrumentation-client.ts` (browser: errors, tracing, Session Replay), `sentry.server.config.ts` (Node server), and `sentry.edge.config.ts` (edge runtime), all registered through `instrumentation.ts`, which also exports `onRequestError = Sentry.captureRequestError` so errors in Server Components, Route Handlers, Server Actions, and middleware are captured. `app/global-error.tsx` captures React render errors. `next.config.ts` is wrapped with `withSentryConfig` (org/project set, source-map upload via `SENTRY_AUTH_TOKEN`).
 - **Sample rates:** tracing samples 100% in development and 10% in production. Session Replay samples 100% of sessions in development and 10% in production, plus 100% of sessions that hit an error.
 - **Environment and release:** `environment` comes from `NEXT_PUBLIC_VERCEL_ENV` (falling back to `NODE_ENV`) and `release` from `NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA` on Vercel.
-- **Configuration:** set `NEXT_PUBLIC_SENTRY_DSN` in `.env.local` (local) and in Vercel (Production and Preview). Set `SENTRY_AUTH_TOKEN` in Vercel/CI so production source maps upload and stack traces stay readable.
-- **Verified:** a temporary route that threw `Error: Sentry test error 2026-12-17` reached Sentry as issue `SHOPNOVA-2` from the running dev server. The temporary route was removed afterwards.
-- **No tests added:** Sentry setup is configuration only; the unit test suite is unchanged (399 tests).
+- **Configuration:** set `NEXT_PUBLIC_SENTRY_DSN` in `.env.local` (local) and in Vercel (Production and Preview). Set `SENTRY_AUTH_TOKEN` in Vercel (Production and Preview) so production source maps upload and stack traces stay readable. ShopNova uses a Sentry org auth token with the `org:ci` scope (named `vercel-source-maps`).
+- **Hidden test route:** `GET /api/sentry-test-error` throws `Error: Sentry hidden route test error` on purpose. It is not linked from the UI, returns HTTP 500, and stays available for checking monitoring. Remove `app/api/sentry-test-error/route.ts` when it is no longer needed.
+- **Verified in development:** a temporary route that threw `Error: Sentry test error 2026-12-17` reached Sentry as issue `SHOPNOVA-2` from the running dev server. The temporary route was removed afterwards.
+- **Verified in production:** merge commit `ae48fbe1a826d4c29e92add252e047451f977311` deployed to Vercel production. `GET https://shopnova-rust.vercel.app/api/sentry-test-error` returned HTTP 500 and reached Sentry as issue `SHOPNOVA-3` (`https://jordan-hirson.sentry.io/issues/168852140/`). The in-app frame resolved to `app/api/sentry-test-error/route.ts`, function `GET`, line 7, with the source lines shown, so the uploaded source maps work. The issue was left unresolved for inspection.
+- **No tests added:** Sentry setup and the test route are configuration/test-only; the unit test suite is unchanged (399 tests).
 
 ## Database Setup
 
@@ -334,7 +336,7 @@ In the Vercel project dashboard, go to **Settings → Environment Variables** an
 | `UPSTASH_REDIS_REST_URL` | Yes (production cart) | Upstash Redis |
 | `UPSTASH_REDIS_REST_TOKEN` | Yes (production cart) | Upstash Redis |
 | `NEXT_PUBLIC_SENTRY_DSN` | No (recommended, for error monitoring) | Sentry project `shopnova` → Settings → Client Keys (DSN) |
-| `SENTRY_AUTH_TOKEN` | No (recommended, for readable production stack traces) | Sentry → Settings → Account → API → Auth Tokens (`project:releases`) |
+| `SENTRY_AUTH_TOKEN` | No (recommended, for readable production stack traces) | Sentry org auth token (`org:ci`; Settings → Organization → Auth Tokens, or `sentry token create`) |
 | All others | Optional | See `.env.example` |
 
 > **Clerk instance:** ShopNova uses the existing Clerk **development** instance (test keys `sk_test_...` / `pk_test_...`), not a separate production Clerk instance. Authentication runs against Clerk dev for both the storefront and admin.
