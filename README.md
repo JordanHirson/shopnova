@@ -44,6 +44,8 @@ ShopNova is a modern e-commerce platform built with Next.js (App Router), TypeSc
    - `YOCO_SECRET_KEY` + `YOCO_WEBHOOK_SECRET` — Yoco hosted Checkout (SA)
    - `STITCH_CLIENT_ID` + `STITCH_CLIENT_SECRET` + `STITCH_WEBHOOK_SECRET` — Stitch Pay By Bank (SA)
    - `OPENAI_API_KEY` (or `AI_API_KEY`) + optional `AI_BASE_URL` + `AI_MODEL` — AI product generation and insights (see [AI Features](#ai-features)). When unset, deterministic mock generators run so the demo always succeeds offline.
+   - `NEXT_PUBLIC_SENTRY_DSN` — Sentry project DSN for error monitoring (see [Error Monitoring (Sentry)](#error-monitoring-sentry)). When unset, the SDK sends nothing.
+   - `SENTRY_AUTH_TOKEN` — server-only Sentry auth token used at build time to upload source maps (never commit it; set it in CI/Vercel)
 
 3. Apply the Prisma schema and generate the client:
 
@@ -283,6 +285,17 @@ ShopNova includes AI-powered merchandising and operations features. All AI route
 
 See `.env.example` for provider-specific examples (OpenAI, Google Gemini, Groq, OpenRouter).
 
+## Error Monitoring (Sentry)
+
+ShopNova reports errors, traces, logs, and Session Replay to Sentry (`@sentry/nextjs`, project `shopnova` in organization `jordan-hirson`).
+
+- **Initialization:** `instrumentation-client.ts` (browser: errors, tracing, Session Replay), `sentry.server.config.ts` (Node server), and `sentry.edge.config.ts` (edge runtime), all registered through `instrumentation.ts`, which also exports `onRequestError = Sentry.captureRequestError` so errors in Server Components, Route Handlers, Server Actions, and middleware are captured. `app/global-error.tsx` captures React render errors. `next.config.ts` is wrapped with `withSentryConfig` (org/project set, source-map upload via `SENTRY_AUTH_TOKEN`).
+- **Sample rates:** tracing samples 100% in development and 10% in production. Session Replay samples 100% of sessions in development and 10% in production, plus 100% of sessions that hit an error.
+- **Environment and release:** `environment` comes from `NEXT_PUBLIC_VERCEL_ENV` (falling back to `NODE_ENV`) and `release` from `NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA` on Vercel.
+- **Configuration:** set `NEXT_PUBLIC_SENTRY_DSN` in `.env.local` (local) and in Vercel (Production and Preview). Set `SENTRY_AUTH_TOKEN` in Vercel/CI so production source maps upload and stack traces stay readable.
+- **Verified:** a temporary route that threw `Error: Sentry test error 2026-12-17` reached Sentry as issue `SHOPNOVA-2` from the running dev server. The temporary route was removed afterwards.
+- **No tests added:** Sentry setup is configuration only; the unit test suite is unchanged (399 tests).
+
 ## Database Setup
 
 ```bash
@@ -320,6 +333,8 @@ In the Vercel project dashboard, go to **Settings → Environment Variables** an
 | `PAYFAST_TEST_MODE` | No | Set to `"true"` |
 | `UPSTASH_REDIS_REST_URL` | Yes (production cart) | Upstash Redis |
 | `UPSTASH_REDIS_REST_TOKEN` | Yes (production cart) | Upstash Redis |
+| `NEXT_PUBLIC_SENTRY_DSN` | No (recommended, for error monitoring) | Sentry project `shopnova` → Settings → Client Keys (DSN) |
+| `SENTRY_AUTH_TOKEN` | No (recommended, for readable production stack traces) | Sentry → Settings → Account → API → Auth Tokens (`project:releases`) |
 | All others | Optional | See `.env.example` |
 
 > **Clerk instance:** ShopNova uses the existing Clerk **development** instance (test keys `sk_test_...` / `pk_test_...`), not a separate production Clerk instance. Authentication runs against Clerk dev for both the storefront and admin.

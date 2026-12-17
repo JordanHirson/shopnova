@@ -276,6 +276,16 @@ The main seed (`prisma/seed.ts`) creates the store, categories, products, and in
 - **Requires:** `npm run db:seed` must be run first (it needs the store, categories, and products).
 - **Run:** `npm run db:seed-orders`.
 
+## Error Monitoring (Sentry)
+
+- **SDK:** `@sentry/nextjs` 11.27.0, project `shopnova` in Sentry organization `jordan-hirson`. No existing Sentry setup was present before this change.
+- **Files added:** `instrumentation-client.ts` (browser init: errors, tracing, `replayIntegration()` with Session Replay), `sentry.server.config.ts` (Node runtime), `sentry.edge.config.ts` (edge runtime), `instrumentation.ts` (`register()` loads server/edge config; exports `onRequestError = Sentry.captureRequestError`), and `app/global-error.tsx` (captures React render errors). `next.config.ts` is wrapped with `withSentryConfig` (`org: "jordan-hirson"`, `project: "shopnova"`, `authToken: process.env.SENTRY_AUTH_TOKEN`, `widenClientFileUpload: true`, `silent: !process.env.CI`).
+- **Options:** `tracesSampleRate` is 1.0 in development and 0.1 in production. Session Replay uses `replaysSessionSampleRate` 1.0 in development / 0.1 in production and `replaysOnErrorSampleRate` 1.0. `environment` is `NEXT_PUBLIC_VERCEL_ENV ?? NODE_ENV`; `release` is `NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA`. Logs are enabled by the Next.js SDK by default (no extra init option is needed).
+- **Environment variables:** `NEXT_PUBLIC_SENTRY_DSN` (public; added to `.env.local` for local dev and documented in `.env.example`) and `SENTRY_AUTH_TOKEN` (server-only, build-time source-map upload; documented in `.env.example`, never committed). Production needs both set in Vercel (Production and Preview) for error reporting and readable source-mapped stack traces.
+- **Verification:** the dev server was started normally, a temporary `GET /sentry-test-error` route threw `Error: Sentry test error 2026-12-17`, and Sentry received it as issue `SHOPNOVA-2` (`https://jordan-hirson.sentry.io/issues/168846027/`) on the first attempt. The temporary route was then removed and the test issue resolved. A side effect of the fresh dev environment (Prisma Client not generated) produced issue `SHOPNOVA-1` on the home page; it was resolved and is not a Sentry defect.
+- **Tests:** unchanged at 399 tests (configuration-only change; no test files added).
+- **Production status:** Vercel env vars and a deployment are pending user confirmation. Local frames in development show the dev server chunk path; production source maps upload through `SENTRY_AUTH_TOKEN`.
+
 ## Continuous Integration
 
 - **Workflow:** `.github/workflows/ci.yml` runs on every push and pull request (job/check name: `CI`).
@@ -331,6 +341,8 @@ Every variable from `.env.example` is set in Vercel project settings → Environ
 | `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` | Upstash Redis (production cart) |
 
 Optional (set only when using the corresponding gateway): `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `PAYFAST_MERCHANT_ID`, `PAYFAST_MERCHANT_KEY`, `PAYFAST_PASSPHRASE`, `PAYFAST_TEST_MODE`, `TEST_DATABASE_URL`, `TEST_PAYMENT_SECRET`, `BOBGO_API_KEY`, `YOCO_*`, `STITCH_*`, `OPENAI_API_KEY`/`AI_API_KEY`, `SHIPPING_ORIGIN_*`, `ARAMEX_*`.
+
+Error monitoring: `NEXT_PUBLIC_SENTRY_DSN` (public DSN, per environment) and `SENTRY_AUTH_TOKEN` (build-time source-map upload) should be set in Vercel for Production and Preview.
 
 ### Clerk instance
 
